@@ -1,0 +1,47 @@
+name: it-u.at monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # every 5 minutes (GitHub may delay runs by a few minutes under load)
+  workflow_dispatch: {}      # "Run workflow" button for manual tests
+
+concurrency:
+  group: site-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      # Keep the alert state between runs so you get one alert, not one every 5 minutes.
+      - uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: monitor-state-${{ github.run_id }}
+          restore-keys: monitor-state-
+
+      - name: Check site (and auto-fix permalinks if configured)
+        run: python3 monitor/check_site.py
+        env:
+          SITE_URL: https://it-u.at
+          CHECK_PATHS: ${{ vars.CHECK_PATHS || '/en/podcast/,/en/innovationlab/,/en/research/research-ethics-committee-rec/,/de/trust-ai4schools/,/en/news/' }}
+          STATE_FILE: state.json
+          FIX_MODE: ${{ vars.FIX_MODE || 'none' }}    # set repo variable FIX_MODE=rest after step 2
+          WP_USER: ${{ secrets.WP_USER }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state.json
+          key: monitor-state-${{ github.run_id }}
