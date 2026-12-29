@@ -180,12 +180,17 @@ def notify(subject: str, body: str) -> None:
     sent = False
 
     # 1) ntfy (push notification to phone; free app, no account needed)
-    topic = os.environ.get("NTFY_TOPIC")
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
     if topic:
         server = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
-        s, _ = fetch(f"{server}/{topic}", method="POST", data=body.encode(),
-                     headers={"Title": subject, "Priority": "high", "Tags": "warning"})
-        sent |= 200 <= s < 300
+        # JSON publishing: HTTP headers can't carry emojis, a JSON body can.
+        payload = json.dumps({"topic": topic, "title": subject, "message": body,
+                              "priority": 4, "tags": ["warning"]}).encode()
+        s, resp = fetch(server, method="POST", data=payload, headers={"Content-Type": "application/json"})
+        if 200 <= s < 300:
+            sent = True
+        else:
+            print(f"ntfy failed: HTTP {s} {resp[:200]}", file=sys.stderr)
 
     # 2) Generic webhook (Teams / Slack / Mattermost / Discord incoming webhook)
     hook = os.environ.get("WEBHOOK_URL")
